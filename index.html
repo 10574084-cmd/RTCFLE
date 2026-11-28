@@ -347,9 +347,17 @@
                   <option value="13">Repeated Words</option>
                   <option value="14">Unicode Noise</option>
                   <option value="15">ALL TEXT MODES</option>
+                  <option value="16">Custom Text Replacement</option>
                 </select>
               </div>
-              <div style="margin-top:10px">
+              <div id="customTextReplacementSettings" class="hidden" style="margin-top:10px;padding:10px;border:1px solid rgba(80,243,220,.35);border-radius:9px;background:rgba(80,243,220,.035)">
+                <label class="range-label" for="replaceTextFind">Text to find</label>
+                <input id="replaceTextFind" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Exact text to search for" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a;margin-bottom:9px">
+                <label class="range-label" for="replaceTextWith">Replace with (leave blank to remove)</label>
+                <input id="replaceTextWith" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Your replacement text" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a">
+                <p class="tiny" style="margin:8px 0 0;line-height:1.5">Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.</p>
+              </div>
+              <div id="fontModeSettings" style="margin-top:10px">
                 <label class="range-label" for="fontMode">Font corruption mode</label>
                 <select id="fontMode" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a">
                   <option value="0">No font change</option>
@@ -360,7 +368,7 @@
                   <option value="5">ALL FONT EFFECTS</option>
                 </select>
               </div>
-              <div class="range-row" style="margin-top:10px;margin-bottom:10px">
+              <div id="textStrengthSettings" class="range-row" style="margin-top:10px;margin-bottom:10px">
                 <div><label class="range-label" for="textStrength">Text corruption strength</label><input type="range" id="textStrength" min="1" max="100" value="55"></div>
                 <span class="range-value" id="textStrengthValue">55%</span>
               </div>
@@ -1719,9 +1727,30 @@
       }
       $("liveMutateButton").addEventListener("click", runLiveMutation);
       let liveTextTimer = null;
+      function updateTextModeSettings() {
+        const custom = Number($("textMode").value) === 16;
+        $("customTextReplacementSettings").classList.toggle("hidden", !custom);
+        $("fontModeSettings").classList.toggle("hidden", custom);
+        $("textStrengthSettings").classList.toggle("hidden", custom);
+        $("corruptTextButton").textContent = custom ? "↔ REPLACE TEXT NOW [O]" : "✦ CORRUPT TEXT NOW [O]";
+      }
       function applyLiveTextCorruption() {
         if (!player || !currentFile) return;
         try {
+          if (Number($("textMode").value) === 16) {
+            const findText = $("replaceTextFind").value;
+            const replacementText = $("replaceTextWith").value;
+            if (!findText) {
+              $("textCorruptStatus").textContent = "CUSTOM REPLACEMENT: enter the exact text to find first.";
+              setStatus("TEXT REPLACEMENT: WAITING FOR SEARCH TEXT");
+              return;
+            }
+            const replaced = player.ruffle().replaceTextRuntime(findText, replacementText);
+            $("textCorruptStatus").textContent = "CUSTOM TEXT REPLACEMENT · " + replaced +
+              " exact matches replaced · " + (replacementText ? "replacement: " + replacementText : "matching text removed");
+            setStatus("TEXT REPLACEMENT: " + replaced + " MATCHES");
+            return;
+          }
           const seed = new Uint32Array(1);
           if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(seed);
           else seed[0] = Math.floor(Math.random() * 0xFFFFFFFF);
@@ -1740,16 +1769,30 @@
         }
       }
       $("corruptTextButton").addEventListener("click", applyLiveTextCorruption);
+      $("textMode").addEventListener("change", () => {
+        updateTextModeSettings();
+        if (liveTextTimer) { clearInterval(liveTextTimer); liveTextTimer = null; }
+        if ($("liveTextCorruption").checked) {
+          applyLiveTextCorruption();
+          if (Number($("textMode").value) !== 16) liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
+          else $("textCorruptStatus").textContent += " · ONE-SHOT REPLACEMENT";
+        }
+      });
       $("liveTextCorruption").addEventListener("change", () => {
         if (liveTextTimer) { clearInterval(liveTextTimer); liveTextTimer = null; }
         if ($("liveTextCorruption").checked) {
           applyLiveTextCorruption();
-          liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
-          $("textCorruptStatus").textContent += " · LIVE ACTIVE";
+          if (Number($("textMode").value) !== 16) {
+            liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
+            $("textCorruptStatus").textContent += " · LIVE ACTIVE";
+          } else {
+            $("textCorruptStatus").textContent += " · ONE-SHOT REPLACEMENT";
+          }
         } else {
           $("textCorruptStatus").textContent = "LIVE TEXT CORRUPTION OFF";
         }
       });
+      updateTextModeSettings();
       $("textStrength").addEventListener("input", () => {
         $("textStrengthValue").textContent = $("textStrength").value + "%";
       });
