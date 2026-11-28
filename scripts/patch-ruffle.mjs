@@ -1768,3 +1768,67 @@ patch("core/src/player.rs",
     ]);
 
 console.log("Patched pinned Ruffle source for reliable replace-all text mode.");
+
+// Expose replace-all text through every layer of Ruffle's public Web Player API.
+// The Rust engine method alone is not visible to player.ruffle() until these
+// WASM and TypeScript forwarding methods are added.
+patch("web/src/lib.rs",
+    [
+        "    pub fn replace_text_runtime(&self, find_text: String, replacement_text: String) -> u32 {",
+        "        self.with_core_mut(|core| core.replace_text_runtime(find_text, replacement_text)).unwrap_or_default()",
+        "    }"
+    ],
+    [
+        "    pub fn replace_text_runtime(&self, find_text: String, replacement_text: String) -> u32 {",
+        "        self.with_core_mut(|core| core.replace_text_runtime(find_text, replacement_text)).unwrap_or_default()",
+        "    }",
+        "",
+        "    pub fn replace_all_text_runtime(&self, replacement_text: String) -> u32 {",
+        "        self.with_core_mut(|core| core.replace_all_text_runtime(replacement_text)).unwrap_or_default()",
+        "    }"
+    ]);
+
+patch("web/packages/core/src/public/player/v1.ts",
+    ["    replaceTextRuntime(findText: string, replacementText: string): number;"],
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number;",
+        "    replaceAllTextRuntime(replacementText: string): number;"
+    ]);
+
+patch("web/packages/core/src/internal/player/impl_v1.ts",
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        return this.#inner.replaceTextRuntime(findText, replacementText);",
+        "    }"
+    ],
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        return this.#inner.replaceTextRuntime(findText, replacementText);",
+        "    }",
+        "",
+        "    replaceAllTextRuntime(replacementText: string): number {",
+        "        return this.#inner.replaceAllTextRuntime(replacementText);",
+        "    }"
+    ]);
+
+patch("web/packages/core/src/internal/player/inner.tsx",
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        if (!this.instance || !findText) return 0;",
+        "        return this.instance.replace_text_runtime(findText, replacementText);",
+        "    }"
+    ],
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        if (!this.instance || !findText) return 0;",
+        "        return this.instance.replace_text_runtime(findText, replacementText);",
+        "    }",
+        "",
+        "    replaceAllTextRuntime(replacementText: string): number {",
+        "        if (!this.instance) return 0;",
+        "        return this.instance.replace_all_text_runtime(replacementText);",
+        "    }"
+    ]);
+
+console.log("Exposed RTCFLE replace-all text through the complete Ruffle Web Player API.");
+
