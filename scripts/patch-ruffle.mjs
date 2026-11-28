@@ -1599,7 +1599,7 @@ patch("web/packages/core/src/internal/player/inner.tsx",
 console.log("Patched pinned Ruffle source for RTCFLE exact text replacement.");
 
 
-// RTCFLE replace-all text mode for every discovered editable field and static text block.
+// RTCFLE replace-all text mode: use per-font fallbacks and update library definitions as well as active instances.
 patch("core/src/display_object/text.rs",
     [
         "            if output != block.glyphs { block.glyphs = output; }",
@@ -1621,22 +1621,25 @@ patch("core/src/display_object/text.rs",
         "        changed",
         "    }",
         "",
-        "    /// Replaces the complete contents of every supported static SWF text block.",
-        "    /// The replacement must be available in the block's embedded font.",
+        "    /// Replaces the complete contents of every static SWF text record.",
+        "    /// Missing characters use a visible fallback glyph instead of silently skipping the entire text block.",
         "    pub(crate) fn replace_all_glyphs(self, context: &mut UpdateContext<'gc>, replacement_text: &str) -> u32 {",
         "        let source = self.0.shared.get();",
         "        let mut shared = (*source).clone();",
-        "        let mut active_font_id = 0;",
+        "        let mut active_font_id: Option<CharacterId> = None;",
         "        let mut changed = 0u32;",
         "        for block in &mut shared.text_blocks {",
-        "            if let Some(id) = block.font_id { active_font_id = id; }",
-        "            let Some(font) = context.library.library_for_movie(shared.swf).and_then(|library| library.get_font(active_font_id)) else { continue; };",
-        "            let replacement_indices: Option<Vec<usize>> = replacement_text.chars().map(|character| font.glyph_index_for_char(character)).collect();",
-        "            let Some(replacement_indices) = replacement_indices else { continue; };",
-        "            if replacement_indices.is_empty() {",
+        "            if let Some(id) = block.font_id { active_font_id = Some(id); }",
+        "            if replacement_text.is_empty() {",
         "                if !block.glyphs.is_empty() { block.glyphs.clear(); changed += 1; }",
         "                continue;",
         "            }",
+        "            let Some(font_id) = active_font_id else { continue; };",
+        "            let Some(font) = context.library.library_for_movie(shared.swf).and_then(|library| library.get_font(font_id)) else { continue; };",
+        "            let glyph_count = font.glyph_count();",
+        "            if glyph_count == 0 { continue; }",
+        "            let fallback_index = font.glyph_index_for_char('?').or_else(|| font.glyph_index_for_char(' ')).unwrap_or(0);",
+        "            let replacement_indices: Vec<usize> = replacement_text.chars().map(|character| font.glyph_index_for_char(character).unwrap_or(fallback_index)).collect();",
         "            let Some(template) = block.glyphs.first().cloned() else { continue; };",
         "            let total_advance = block.glyphs.iter().fold(0i32, |total, entry| total.saturating_add(entry.advance));",
         "            let replacement_count = replacement_indices.len() as i32;",
@@ -1659,12 +1662,49 @@ patch("core/src/display_object/text.rs",
         "    }"
     ]);
 
+// Exact replacement also tolerates characters missing from a SWF's embedded subset font.
+patch("core/src/display_object/text.rs",
+    [
+        "            let replacement_indices: Option<Vec<usize>> = replacement_text.chars().map(|character| font.glyph_index_for_char(character)).collect();",
+        "            let Some(replacement_indices) = replacement_indices else { continue; };"
+    ],
+    [
+        "            let fallback_index = font.glyph_index_for_char('?').or_else(|| font.glyph_index_for_char(' ')).unwrap_or(0);",
+        "            let replacement_indices: Vec<usize> = replacement_text.chars().map(|character| font.glyph_index_for_char(character).unwrap_or(fallback_index)).collect();"
+    ]);
+
 patch("core/src/player.rs",
     ["    pub fn mutate_sprite_aspect_warp("],
     [
-        "    /// Replaces the full contents of every discovered editable/static text object.",
+        "    /// Replaces the full contents of static SWF text definitions, editable text definitions, and active instances.",
         "    pub fn replace_all_text_runtime(&mut self, replacement_text: String) -> u32 {",
         "        self.mutate_with_update_context(|context| {",
+        "            // Text may not be instantiated until its timeline frame is reached, so update library definitions first.",
+        "            let movies = context.library.known_movies().collect::<Vec<_>>();",
+        "            let mut static_text_definitions = Vec::new();",
+        "            let mut editable_text_definitions = Vec::new();",
+        "            for movie in movies {",
+        "                if let Some(movie_library) = context.library.library_for_movie(movie) {",
+        "                    for character in movie_library.characters().values().copied() {",
+        "                        match character {",
+        "                            Character::Text(text) => static_text_definitions.push(text),",
+        "                            Character::EditText(edit) => editable_text_definitions.push(edit),",
+        "                            _ => {},",
+        "                        }",
+        "                    }",
+        "                }",
+        "            }",
+        "            let mut changed = 0u32;",
+        "            for text in static_text_definitions {",
+        "                changed += text.replace_all_glyphs(context, &replacement_text);",
+        "            }",
+        "            for edit in editable_text_definitions {",
+        "                let original = edit.text().to_string();",
+        "                if original != replacement_text {",
+        "                    edit.set_text(&WString::from_utf8(&replacement_text), context);",
+        "                    changed += 1;",
+        "                }",
+        "            }",
         "            fn visit<'gc>(object: DisplayObject<'gc>, context: &mut UpdateContext<'gc>, replacement_text: &str, changed: &mut u32) {",
         "                if let Some(static_text) = object.as_text() {",
         "                    *changed += static_text.replace_all_glyphs(context, replacement_text);",
@@ -1681,7 +1721,6 @@ patch("core/src/player.rs",
         "                    for child in children { visit(child, context, replacement_text, changed); }",
         "                }",
         "            }",
-        "            let mut changed = 0u32;",
         "            visit(context.stage.into(), context, &replacement_text, &mut changed);",
         "            if changed > 0 { *context.needs_render = true; }",
         "            changed",
@@ -1691,42 +1730,4 @@ patch("core/src/player.rs",
         "    pub fn mutate_sprite_aspect_warp("
     ]);
 
-patch("web/src/lib.rs",
-    ["    pub fn mutate_sprite_aspect_warp(&self, intensity: u8, glitch_chance: u8, seed: u32) -> u32 {"],
-    [
-        "    pub fn replace_all_text_runtime(&self, replacement_text: String) -> u32 {",
-        "        self.with_core_mut(|core| core.replace_all_text_runtime(replacement_text)).unwrap_or_default()",
-        "    }",
-        "",
-        "    pub fn mutate_sprite_aspect_warp(&self, intensity: u8, glitch_chance: u8, seed: u32) -> u32 {"
-    ]);
-
-patch("web/packages/core/src/public/player/v1.ts",
-    ["    replaceTextRuntime(findText: string, replacementText: string): number;"],
-    [
-        "    replaceTextRuntime(findText: string, replacementText: string): number;",
-        "    replaceAllTextRuntime(replacementText: string): number;"
-    ]);
-
-patch("web/packages/core/src/internal/player/impl_v1.ts",
-    ["    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"],
-    [
-        "    replaceAllTextRuntime(replacementText: string): number {",
-        "        return this.#inner.replaceAllTextRuntime(replacementText);",
-        "    }",
-        "",
-        "    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"
-    ]);
-
-patch("web/packages/core/src/internal/player/inner.tsx",
-    ["    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"],
-    [
-        "    replaceAllTextRuntime(replacementText: string): number {",
-        "        if (!this.instance) return 0;",
-        "        return this.instance.replace_all_text_runtime(replacementText);",
-        "    }",
-        "",
-        "    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"
-    ]);
-
-console.log("Patched pinned Ruffle source for RTCFLE replace-all text mode.");
+console.log("Patched pinned Ruffle source for reliable replace-all text mode.");
