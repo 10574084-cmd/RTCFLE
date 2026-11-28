@@ -1843,5 +1843,5 @@ patch("core/src/display_object/text.rs",
         "            let Some(replacement_indices) = replacement_indices else { continue; };"
     ]);
 
-console.log("Exposed RTCFLE replace-all text through the complete Ruffle Web Player API.");
+console.log("Exposed RTCFLE text replacement API and validated embedded glyph mappings.");
 
