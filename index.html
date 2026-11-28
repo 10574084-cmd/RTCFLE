@@ -1777,8 +1777,7 @@
             }
             const replaced = player.ruffle().replaceAllTextRuntime(replacementText);
             $("textCorruptStatus").textContent = replaced > 0
-              ? "REPLACE ALL TEXT · " + replaced + " text definitions / fields updated · " +
-                (replacementText ? "new text: " + replacementText : "all supported text cleared")
+              ? "REPLACE ALL TEXT · " + replaced + " text definitions / fields updated · new text: " + replacementText
               : "REPLACE ALL TEXT · No supported text objects changed. Static text with missing font glyphs is kept intact.";
             setStatus("REPLACE ALL TEXT: " + replaced + " UPDATED");
             return;

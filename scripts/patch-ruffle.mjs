@@ -1826,5 +1826,22 @@ patch("web/packages/core/src/internal/player/inner.tsx",
         "    }"
     ]);
 
+
+// Validate replacement glyph indexes for exact replacement as well. Some SWFs embed
+// subset fonts whose code-point maps cannot safely draw every character.
+patch("core/src/display_object/text.rs",
+    [
+        "            let replacement_indices: Option<Vec<usize>> = replacement_text.chars().map(|character| font.glyph_index_for_char(character)).collect();",
+        "            let Some(replacement_indices) = replacement_indices else { continue; };"
+    ],
+    [
+        "            let replacement_indices: Option<Vec<usize>> = replacement_text.chars().map(|character| {",
+        "                let index = font.glyph_index_for_char(character)?;",
+        "                let glyph = font.get_glyph(index)?;",
+        "                if glyph.character() == character { Some(index) } else { None }",
+        "            }).collect();",
+        "            let Some(replacement_indices) = replacement_indices else { continue; };"
+    ]);
+
 console.log("Exposed RTCFLE replace-all text through the complete Ruffle Web Player API.");
 
