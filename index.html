@@ -1742,7 +1742,7 @@
           : "Replace with (leave blank to remove matches)";
         $("replaceTextWith").placeholder = replaceAll ? "Text to show everywhere" : "Your replacement text";
         $("replaceTextHint").textContent = replaceAll
-          ? "Replaces the complete contents of discovered editable fields and supported static text blocks. Static text needs the replacement characters in its embedded font."
+          ? "Replaces editable fields, static text definitions, and active timeline text. Static subset fonts may display a fallback glyph for characters they do not contain."
           : "Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.";
         $("fontModeSettings").classList.toggle("hidden", custom);
         $("textStrengthSettings").classList.toggle("hidden", custom);
@@ -1771,9 +1771,10 @@
           if (textMode === 17) {
             const replacementText = $("replaceTextWith").value;
             const replaced = player.ruffle().replaceAllTextRuntime(replacementText);
-            $("textCorruptStatus").textContent = "REPLACE ALL TEXT · " + replaced +
-              " editable fields / supported static text blocks updated · " +
-              (replacementText ? "new text: " + replacementText : "all supported text cleared");
+            $("textCorruptStatus").textContent = replaced > 0
+              ? "REPLACE ALL TEXT · " + replaced + " text definitions / fields updated · " +
+                (replacementText ? "new text: " + replacementText : "all supported text cleared")
+              : "REPLACE ALL TEXT · No text objects changed. Check that the SWF has loaded text on its current/library timelines.";
             setStatus("REPLACE ALL TEXT: " + replaced + " UPDATED");
             return;
           }
