@@ -1738,11 +1738,11 @@
         $("customTextReplacementSettings").classList.toggle("hidden", !custom);
         $("replaceFindRow").classList.toggle("hidden", !exactReplace);
         $("replaceTextWithLabel").textContent = replaceAll
-          ? "Text to put in EVERY text field (blank = erase all text)"
+          ? "Text to put in EVERY text field (required)"
           : "Replace with (leave blank to remove matches)";
         $("replaceTextWith").placeholder = replaceAll ? "Text to show everywhere" : "Your replacement text";
         $("replaceTextHint").textContent = replaceAll
-          ? "Replaces editable fields, static text definitions, and active timeline text. Static subset fonts may display a fallback glyph for characters they do not contain."
+          ? "Replaces editable fields and static text only when its embedded font contains every requested character. Static text is left untouched if its font lacks even one character, avoiding incorrect symbols or disappearing letters."
           : "Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.";
         $("fontModeSettings").classList.toggle("hidden", custom);
         $("textStrengthSettings").classList.toggle("hidden", custom);
@@ -1770,11 +1770,16 @@
           }
           if (textMode === 17) {
             const replacementText = $("replaceTextWith").value;
+            if (replacementText.length === 0) {
+              $("textCorruptStatus").textContent = "REPLACE ALL TEXT: enter replacement text first. Blank input will not erase the SWF.";
+              setStatus("REPLACE ALL TEXT: WAITING FOR TEXT");
+              return;
+            }
             const replaced = player.ruffle().replaceAllTextRuntime(replacementText);
             $("textCorruptStatus").textContent = replaced > 0
               ? "REPLACE ALL TEXT · " + replaced + " text definitions / fields updated · " +
                 (replacementText ? "new text: " + replacementText : "all supported text cleared")
-              : "REPLACE ALL TEXT · No text objects changed. Check that the SWF has loaded text on its current/library timelines.";
+              : "REPLACE ALL TEXT · No supported text objects changed. Static text with missing font glyphs is kept intact.";
             setStatus("REPLACE ALL TEXT: " + replaced + " UPDATED");
             return;
           }
