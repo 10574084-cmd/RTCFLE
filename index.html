@@ -347,15 +347,18 @@
                   <option value="13">Repeated Words</option>
                   <option value="14">Unicode Noise</option>
                   <option value="15">ALL TEXT MODES</option>
-                  <option value="16">Custom Text Replacement</option>
+                  <option value="16">Custom Text Replacement (Find + Replace)</option>
+                  <option value="17">Replace ALL Text with Custom Text</option>
                 </select>
               </div>
               <div id="customTextReplacementSettings" class="hidden" style="margin-top:10px;padding:10px;border:1px solid rgba(80,243,220,.35);border-radius:9px;background:rgba(80,243,220,.035)">
-                <label class="range-label" for="replaceTextFind">Text to find</label>
-                <input id="replaceTextFind" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Exact text to search for" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a;margin-bottom:9px">
-                <label class="range-label" for="replaceTextWith">Replace with (leave blank to remove)</label>
+                <div id="replaceFindRow">
+                  <label class="range-label" for="replaceTextFind">Text to find</label>
+                  <input id="replaceTextFind" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Exact text to search for" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a;margin-bottom:9px">
+                </div>
+                <label class="range-label" id="replaceTextWithLabel" for="replaceTextWith">Replace with (leave blank to remove)</label>
                 <input id="replaceTextWith" type="text" maxlength="250" autocomplete="off" spellcheck="false" placeholder="Your replacement text" style="width:100%;padding:9px;border-radius:8px;background:#111c29;color:#dce8f6;border:1px solid #34465a">
-                <p class="tiny" style="margin:8px 0 0;line-height:1.5">Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.</p>
+                <p class="tiny" id="replaceTextHint" style="margin:8px 0 0;line-height:1.5">Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.</p>
               </div>
               <div id="fontModeSettings" style="margin-top:10px">
                 <label class="range-label" for="fontMode">Font corruption mode</label>
@@ -1728,16 +1731,30 @@
       $("liveMutateButton").addEventListener("click", runLiveMutation);
       let liveTextTimer = null;
       function updateTextModeSettings() {
-        const custom = Number($("textMode").value) === 16;
+        const mode = Number($("textMode").value);
+        const exactReplace = mode === 16;
+        const replaceAll = mode === 17;
+        const custom = exactReplace || replaceAll;
         $("customTextReplacementSettings").classList.toggle("hidden", !custom);
+        $("replaceFindRow").classList.toggle("hidden", !exactReplace);
+        $("replaceTextWithLabel").textContent = replaceAll
+          ? "Text to put in EVERY text field (blank = erase all text)"
+          : "Replace with (leave blank to remove matches)";
+        $("replaceTextWith").placeholder = replaceAll ? "Text to show everywhere" : "Your replacement text";
+        $("replaceTextHint").textContent = replaceAll
+          ? "Replaces the complete contents of discovered editable fields and supported static text blocks. Static text needs the replacement characters in its embedded font."
+          : "Exact, case-sensitive replacement. Applies to editable text and static SWF text when its embedded font contains the replacement characters.";
         $("fontModeSettings").classList.toggle("hidden", custom);
         $("textStrengthSettings").classList.toggle("hidden", custom);
-        $("corruptTextButton").textContent = custom ? "↔ REPLACE TEXT NOW [O]" : "✦ CORRUPT TEXT NOW [O]";
+        $("corruptTextButton").textContent = replaceAll
+          ? "▣ REPLACE ALL TEXT NOW [O]"
+          : (exactReplace ? "↔ REPLACE TEXT NOW [O]" : "✦ CORRUPT TEXT NOW [O]");
       }
       function applyLiveTextCorruption() {
         if (!player || !currentFile) return;
         try {
-          if (Number($("textMode").value) === 16) {
+          const textMode = Number($("textMode").value);
+          if (textMode === 16) {
             const findText = $("replaceTextFind").value;
             const replacementText = $("replaceTextWith").value;
             if (!findText) {
@@ -1749,6 +1766,15 @@
             $("textCorruptStatus").textContent = "CUSTOM TEXT REPLACEMENT · " + replaced +
               " exact matches replaced · " + (replacementText ? "replacement: " + replacementText : "matching text removed");
             setStatus("TEXT REPLACEMENT: " + replaced + " MATCHES");
+            return;
+          }
+          if (textMode === 17) {
+            const replacementText = $("replaceTextWith").value;
+            const replaced = player.ruffle().replaceAllTextRuntime(replacementText);
+            $("textCorruptStatus").textContent = "REPLACE ALL TEXT · " + replaced +
+              " editable fields / supported static text blocks updated · " +
+              (replacementText ? "new text: " + replacementText : "all supported text cleared");
+            setStatus("REPLACE ALL TEXT: " + replaced + " UPDATED");
             return;
           }
           const seed = new Uint32Array(1);
@@ -1774,7 +1800,7 @@
         if (liveTextTimer) { clearInterval(liveTextTimer); liveTextTimer = null; }
         if ($("liveTextCorruption").checked) {
           applyLiveTextCorruption();
-          if (Number($("textMode").value) !== 16) liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
+          if (Number($("textMode").value) <= 15) liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
           else $("textCorruptStatus").textContent += " · ONE-SHOT REPLACEMENT";
         }
       });
@@ -1782,7 +1808,7 @@
         if (liveTextTimer) { clearInterval(liveTextTimer); liveTextTimer = null; }
         if ($("liveTextCorruption").checked) {
           applyLiveTextCorruption();
-          if (Number($("textMode").value) !== 16) {
+          if (Number($("textMode").value) <= 15) {
             liveTextTimer = setInterval(applyLiveTextCorruption, 1800);
             $("textCorruptStatus").textContent += " · LIVE ACTIVE";
           } else {
