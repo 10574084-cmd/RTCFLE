@@ -1456,3 +1456,144 @@ patch("core/src/player.rs",
 
 console.log("Patched pinned Ruffle source for vector, audio, and live text/font corruption.");
 
+
+
+// RTCFLE exact text replacement for live editable and static SWF text.
+patch("core/src/display_object/text.rs",
+    [
+        "        if changed > 0 {",
+        "            self.set_shared(context, Gc::new(context.gc(), shared));",
+        "            self.invalidate_cached_bitmap();",
+        "        }",
+        "        changed",
+        "    }"
+    ],
+    [
+        "        if changed > 0 {",
+        "            self.set_shared(context, Gc::new(context.gc(), shared));",
+        "            self.invalidate_cached_bitmap();",
+        "        }",
+        "        changed",
+        "    }",
+        "",
+        "    /// Replaces exact glyph sequences in static SWF text while preserving the original run width.",
+        "    pub(crate) fn replace_glyphs(self, context: &mut UpdateContext<'gc>, find_text: &str, replacement_text: &str) -> u32 {",
+        "        if find_text.is_empty() { return 0; }",
+        "        let find_chars: Vec<char> = find_text.chars().collect();",
+        "        let source = self.0.shared.get();",
+        "        let mut shared = (*source).clone();",
+        "        let mut active_font_id = 0;",
+        "        let mut changed = 0u32;",
+        "        for block in &mut shared.text_blocks {",
+        "            if let Some(id) = block.font_id { active_font_id = id; }",
+        "            let Some(font) = context.library.library_for_movie(shared.swf).and_then(|library| library.get_font(active_font_id)) else { continue; };",
+        "            let chars: Vec<char> = block.glyphs.iter().map(|entry| font.get_glyph(entry.index as usize).map(|glyph| glyph.character()).unwrap_or(char::default())).collect();",
+        "            let replacement_indices: Option<Vec<usize>> = replacement_text.chars().map(|character| font.glyph_index_for_char(character)).collect();",
+        "            let Some(replacement_indices) = replacement_indices else { continue; };",
+        "            let mut output = Vec::with_capacity(block.glyphs.len());",
+        "            let mut index = 0usize;",
+        "            while index < block.glyphs.len() {",
+        "                let end = index.saturating_add(find_chars.len());",
+        "                if end <= block.glyphs.len() && chars[index..end] == find_chars[..] {",
+        "                    let total_advance = block.glyphs[index..end].iter().fold(0i32, |total, entry| total.saturating_add(entry.advance));",
+        "                    let replacement_count = replacement_indices.len() as i32;",
+        "                    for (position, glyph_index) in replacement_indices.iter().enumerate() {",
+        "                        let mut entry = block.glyphs[index].clone();",
+        "                        entry.index = *glyph_index as u32;",
+        "                        if replacement_count > 0 {",
+        "                            let base_advance = total_advance / replacement_count;",
+        "                            let remainder = if position == 0 { total_advance % replacement_count } else { 0 };",
+        "                            entry.advance = base_advance + remainder;",
+        "                        }",
+        "                        output.push(entry);",
+        "                    }",
+        "                    changed += 1;",
+        "                    index = end;",
+        "                } else {",
+        "                    output.push(block.glyphs[index].clone());",
+        "                    index += 1;",
+        "                }",
+        "            }",
+        "            if output != block.glyphs { block.glyphs = output; }",
+        "        }",
+        "        if changed > 0 {",
+        "            self.set_shared(context, Gc::new(context.gc(), shared));",
+        "            self.invalidate_cached_bitmap();",
+        "        }",
+        "        changed",
+        "    }"
+    ]);
+
+patch("core/src/player.rs",
+    ["    pub fn mutate_sprite_aspect_warp("],
+    [
+        "    /// Replaces exact text in active editable fields and static SWF glyph runs.",
+        "    pub fn replace_text_runtime(&mut self, find_text: String, replacement_text: String) -> u32 {",
+        "        if find_text.is_empty() { return 0; }",
+        "        self.mutate_with_update_context(|context| {",
+        "            fn visit<'gc>(object: DisplayObject<'gc>, context: &mut UpdateContext<'gc>, find_text: &str, replacement_text: &str, changed: &mut u32) {",
+        "                if let Some(static_text) = object.as_text() {",
+        "                    *changed += static_text.replace_glyphs(context, find_text, replacement_text);",
+        "                }",
+        "                if let Some(edit) = object.as_edit_text() {",
+        "                    let original = edit.text().to_string();",
+        "                    let output = original.replace(find_text, replacement_text);",
+        "                    if output != original {",
+        "                        edit.set_text(&WString::from_utf8(&output), context);",
+        "                        *changed += original.matches(find_text).count() as u32;",
+        "                    }",
+        "                }",
+        "                if let Some(container) = object.as_container() {",
+        "                    let children = container.iter_render_list().collect::<Vec<_>>();",
+        "                    for child in children { visit(child, context, find_text, replacement_text, changed); }",
+        "                }",
+        "            }",
+        "            let mut changed = 0u32;",
+        "            visit(context.stage.into(), context, &find_text, &replacement_text, &mut changed);",
+        "            if changed > 0 { *context.needs_render = true; }",
+        "            changed",
+        "        })",
+        "    }",
+        "",
+        "    pub fn mutate_sprite_aspect_warp("
+    ]);
+
+patch("web/src/lib.rs",
+    ["    pub fn mutate_sprite_aspect_warp(&self, intensity: u8, glitch_chance: u8, seed: u32) -> u32 {"],
+    [
+        "    pub fn replace_text_runtime(&self, find_text: String, replacement_text: String) -> u32 {",
+        "        self.with_core_mut(|core| core.replace_text_runtime(find_text, replacement_text)).unwrap_or_default()",
+        "    }",
+        "",
+        "    pub fn mutate_sprite_aspect_warp(&self, intensity: u8, glitch_chance: u8, seed: u32) -> u32 {"
+    ]);
+
+patch("web/packages/core/src/public/player/v1.ts",
+    ["    mutateTextRuntime(textMode: number, fontMode: number, strength: number, seed: number): number;"],
+    [
+        "    mutateTextRuntime(textMode: number, fontMode: number, strength: number, seed: number): number;",
+        "    replaceTextRuntime(findText: string, replacementText: string): number;"
+    ]);
+
+patch("web/packages/core/src/internal/player/impl_v1.ts",
+    ["    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"],
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        return this.#inner.replaceTextRuntime(findText, replacementText);",
+        "    }",
+        "",
+        "    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"
+    ]);
+
+patch("web/packages/core/src/internal/player/inner.tsx",
+    ["    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"],
+    [
+        "    replaceTextRuntime(findText: string, replacementText: string): number {",
+        "        if (!this.instance || !findText) return 0;",
+        "        return this.instance.replace_text_runtime(findText, replacementText);",
+        "    }",
+        "",
+        "    mutateSpriteAspectWarp(intensity: number, glitchChance: number, seed: number): number {"
+    ]);
+
+console.log("Patched pinned Ruffle source for RTCFLE exact text replacement.");
